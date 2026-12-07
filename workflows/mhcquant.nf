@@ -330,16 +330,14 @@ workflow MHCQUANT {
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
 
-// Casanovo weights and config for a run: timsTOF model when the MS²PIP model is a timsTOF model, else Orbitrap
+// Casanovo weights for a run: timsTOF model when the MS²PIP model is a timsTOF model, else Orbitrap
 def casanovoModel(meta) {
     if (params.casanovo_model) {
         return [file(params.casanovo_model, checkIfExists: true), []]
     }
-    def timstof = meta.ms2pip_model.toString().startsWith('timsTOF')
-    def ckpt = timstof ? 'casanovo_timstof_v5-2-0.ckpt' : 'casanovo_orbitrap_v5-2-0.ckpt'
-    def config = timstof ? file("${projectDir}/assets/casanovo/config_timstof.yaml", checkIfExists: true) : []
+    def ckpt = meta.ms2pip_model.toString().startsWith('timsTOF') ? 'casanovo_timstof_v5-2-0.ckpt' : 'casanovo_orbitrap_v5-2-0.ckpt'
     if (params.casanovo_model_dir) {
-        return [file("${params.casanovo_model_dir}/${ckpt}", checkIfExists: true), config]
+        return [file("${params.casanovo_model_dir}/${ckpt}", checkIfExists: true), []]
     }
-    return [file("https://github.com/Noble-Lab/casanovo/releases/download/v5.2.0/${ckpt}"), config]
+    return [file("https://github.com/Noble-Lab/casanovo/releases/download/v5.2.0/${ckpt}"), []]
 }

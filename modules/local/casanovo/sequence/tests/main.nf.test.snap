@@ -22,7 +22,7 @@
                     [
                         "CASANOVO_SEQUENCE",
                         "casanovo",
-                        "5.2.1"
+                        "5.2.2"
                     ]
                 ],
                 "log": [
@@ -45,12 +45,12 @@
                     [
                         "CASANOVO_SEQUENCE",
                         "casanovo",
-                        "5.2.1"
+                        "5.2.2"
                     ]
                 ]
             }
         ],
-        "timestamp": "2026-12-03T13:16:50.390241376",
+        "timestamp": "2026-12-07T08:41:00.903877325",
         "meta": {
             "nf-test": "0.9.5",
             "nextflow": "25.10.4"
