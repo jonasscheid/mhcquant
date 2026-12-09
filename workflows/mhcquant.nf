@@ -15,6 +15,8 @@ include { OPENMS_TEXTEXPORTER            } from '../modules/nf-core/openms/texte
 include { SUMMARIZE_RESULTS              } from '../modules/local/pyopenms/summarize_results'
 include { EPICORE                        } from '../modules/local/epicore'
 include { CASANOVO_SEQUENCE              } from '../modules/local/casanovo/sequence'
+include { OPENMS_MZMLSPLITTER            } from '../modules/local/openms/mzmlsplitter'
+include { GAWK as CASANOVO_MERGE         } from '../modules/nf-core/gawk/main'
 
 //
 // SUBWORKFLOW: Loaded from subworkflows/local/
@@ -91,8 +93,22 @@ workflow MHCQUANT {
 
     // De novo sequencing of all MS2 spectra, independent of the database search
     if (params.denovo) {
-        CASANOVO_SEQUENCE(ch_clean_mzml_file.map { meta, mzml -> [meta, mzml] + casanovoModel(meta) })
-        CASANOVO_SEQUENCE.out.mztab
+        OPENMS_MZMLSPLITTER(ch_clean_mzml_file)
+        CASANOVO_SEQUENCE(
+            OPENMS_MZMLSPLITTER.out.mzml.flatMap { meta, parts ->
+                def mzmls = [parts].flatten()
+                mzmls.collect { mzml -> [meta + [n_parts: mzmls.size()], mzml] + casanovoModel(meta) }
+            }
+        )
+        CASANOVO_MERGE(
+            CASANOVO_SEQUENCE.out.mztab
+                .map { meta, mztab -> [groupKey(meta, meta.n_parts), mztab] }
+                .groupTuple()
+                .map { key, mztabs -> [key.getGroupTarget(), mztabs.sort { mztab -> mztab.name }, 'mztab'] },
+            [],
+            false
+        )
+        CASANOVO_MERGE.out.output
             .map { meta, mztab -> [groupKey("${meta.sample}_${meta.condition}".toString(), meta.group_count), mztab] }
             .groupTuple()
             .map { key, mztabs -> [key.toString(), mztabs] }

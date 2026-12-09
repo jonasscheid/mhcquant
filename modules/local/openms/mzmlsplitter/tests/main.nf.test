@@ -1,0 +1,55 @@
+nextflow_process {
+
+    name "Test Process OPENMS_MZMLSPLITTER"
+    script "../main.nf"
+    process "OPENMS_MZMLSPLITTER"
+
+    tag "modules"
+    tag "modules_local"
+    tag "openms"
+    tag "openms/mzmlsplitter"
+
+    test("proteomics - mzml") {
+
+        when {
+            process {
+                """
+                input[0] = channel.of([
+                    [ id:'test' ],
+                    file(params.pipelines_testdata_base_path + 'testdata/HepG2_rep1_small.mzML', checkIfExists: true)
+                ])
+                """
+            }
+        }
+
+        then {
+            assertAll(
+                { assert process.success },
+                { assert snapshot(process.out.mzml.collect { meta, parts -> [meta, parts.collect { part -> file(part).name }] }, process.out.findAll { key, val -> key.startsWith('versions') }).match() }
+            )
+        }
+    }
+
+    test("proteomics - mzml - stub") {
+
+        options "-stub"
+
+        when {
+            process {
+                """
+                input[0] = channel.of([
+                    [ id:'test' ],
+                    file(params.pipelines_testdata_base_path + 'testdata/HepG2_rep1_small.mzML', checkIfExists: true)
+                ])
+                """
+            }
+        }
+
+        then {
+            assertAll(
+                { assert process.success },
+                { assert snapshot(process.out).match() }
+            )
+        }
+    }
+}
