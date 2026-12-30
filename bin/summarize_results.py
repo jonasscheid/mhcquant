@@ -171,9 +171,9 @@ def format_usi(data):
 def replace_residues(peptidoform, residues):
     """Write new residues into a peptidoform, e.g. LM(Oxidation)K and IMK give IM(Oxidation)K"""
     residues = iter(residues)
-    # Modifications are matched first and kept, they can contain one nested bracket: K(Label:13C(6))
-    modification_or_residue = r"\((?:[^()]|\([^()]*\))*\)|[A-Z]"
-    return re.sub(modification_or_residue, lambda m: m[0] if m[0].startswith("(") else next(residues), peptidoform)
+    # Modifications are matched first and kept: M(Oxidation), K(Label:13C(6)) or M[UNIMOD:35]
+    modification_or_residue = r"\((?:[^()]|\([^()]*\))*\)|\[[^]]*\]|[A-Z]"
+    return re.sub(modification_or_residue, lambda m: next(residues) if m[0].isalpha() else m[0], peptidoform)
 
 
 def annotate_il_variants(data, fasta):
@@ -207,7 +207,14 @@ def annotate_il_variants(data, fasta):
 
     columns = ["sequence", "peptidoform", "aa_before", "aa_after"]
     rows = data[["accessions", "start", "end"] + columns].astype(str).itertuples(index=False)
+    reported = data["sequence"]
     data[columns + ["IL_variants"]] = [annotate(*row) for row in rows]
+
+    if "USI" in data.columns:
+        for i in data.index[data["sequence"] != reported]:
+            # mzspec:<dataset>:<run>:scan:<scan>:<peptidoform>/<charge>
+            *spectrum, peptidoform = data.at[i, "USI"].split(":", 5)
+            data.at[i, "USI"] = ":".join([*spectrum, replace_residues(peptidoform, data.at[i, "sequence"])])
 
 
 def process_file(file, prefix, quantify, keep_cols, fasta):
