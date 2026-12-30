@@ -4,11 +4,12 @@ process EPICORE {
 
     conda "${moduleDir}/environment.yml"
     container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'https://depot.galaxyproject.org/singularity/epicore:1.0.1--pyhdfd78af_0' :
-        'biocontainers/epicore:1.0.1--pyhdfd78af_0' }"
+        'https://depot.galaxyproject.org/singularity/epicore:0.1.7--pyhdfd78af_0' :
+        'biocontainers/epicore:0.1.7--pyhdfd78af_0' }"
 
     input:
-        tuple val(meta), path(result_tsv), path(general_stats), path(fasta)
+        path(fasta)
+        tuple val(meta), path(result_tsv), path(general_stats)
 
     output:
         path "*_general_stats.csv",                 emit: stats
@@ -22,14 +23,9 @@ process EPICORE {
     def prefix = task.ext.prefix ?: "${meta.id}"
     """
 
-    # Epicore requires a sample and a condition column
-    awk -v OFS='\t' -v id="${meta.id}" 'NR==1 {print \$0, "epicore_sample", "epicore_condition"; next} {print \$0, id, id}' $result_tsv > evidence.tsv
+    epicore --reference_proteome $fasta --out_dir . generate-epicore-csv $args --evidence_file $result_tsv --html
 
-    epicore --reference_proteome $fasta --out_dir . generate-epicore-csv $args --sample_column epicore_sample --condition_column epicore_condition --evidence_file evidence.tsv --html
-
-    # Drop the helper columns again
-    awk -F'\t' 'NR==1 {for (i=1; i<=NF; i++) if (\$i !~ /^epicore_(sample|condition)\$/) keep[++n]=i} {for (i=1; i<=n; i++) printf "%s%s", \$(keep[i]), (i<n ? FS : RS)}' pep_cores_mapping.tsv > mapping.tmp
-    mv mapping.tmp ${prefix}.tsv
+    mv pep_cores_mapping.tsv ${prefix}.tsv
     mv length_distributions.html epicore_length_distribution.html
     mv epitope_intensity_hist.html epicore_intensity_histogram.html
 

@@ -14,12 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Fixed `--remove_precursor_peak false` enabling the option and `--quantify` crashing on samples without PSMs [#494](https://github.com/nf-core/mhcquant/pull/494)
 - Fixed peptides reporting only the proteins of one I/L variant in the result TSVs, mzTab and spectral libraries [#505](https://github.com/nf-core/mhcquant/pull/505) ([#504](https://github.com/nf-core/mhcquant/issues/504))
-- Fixed `EPICORE` using the first FASTA for all samples when FASTAs are given in the samplesheet [#505](https://github.com/nf-core/mhcquant/pull/505) ([#504](https://github.com/nf-core/mhcquant/issues/504))
 
 ### `Changed`
 
 - Bumped OpenMS and pyOpenMS modules to 3.6.0 and renamed `COMET:xcorr` to its PSI-MS term name `Comet:xcorr` in the result TSV [#494](https://github.com/nf-core/mhcquant/pull/494)
-- Bumped Epicore to 1.0.1, which renames `core_epitope_sequence` to `consensus_epitope_sequence` and no longer reports epitope intensities with `--quantify` [#505](https://github.com/nf-core/mhcquant/pull/505) ([#504](https://github.com/nf-core/mhcquant/issues/504))
 - Kept peptides shared between proteins in EasyPQP spectral libraries with `--no-proteotypic` [#493](https://github.com/nf-core/mhcquant/pull/493)
 
 ### `Dependencies`
@@ -27,7 +25,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 | Dependency          | Old version | New version |
 | ------------------- | ----------- | ----------- |
 | `easypqp`           | 0.1.59      | 0.1.60      |
-| `epicore`           | 0.1.7       | 1.0.1       |
 | `Nf-core`           | 4.1.0       | 4.2.2       |
 | `OpenMS`            | 3.5.0       | 3.6.0       |
 | `OpenMS-thirdparty` | 3.5.0       | 3.6.0       |

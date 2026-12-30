@@ -228,11 +228,7 @@ workflow MHCQUANT {
     // EPICORE
     //
     if (params.epicore) {
-        ch_epicore_input = SUMMARIZE_RESULTS.out.epicore_input
-            .map { meta, tsv, stats -> [meta.id.toString(), meta, tsv, stats] }
-            .join(ch_group_fasta)
-            .map { _id, meta, tsv, stats, fasta -> [meta, tsv, stats, fasta] }
-        EPICORE(ch_epicore_input)
+        EPICORE(ch_fasta.map{ fasta -> fasta.last()}.first(), SUMMARIZE_RESULTS.out.epicore_input)
         ch_multiqc_files = ch_multiqc_files.mix(
             EPICORE.out.length_dist,
             EPICORE.out.intensity_hist
