@@ -6,7 +6,7 @@ import os
 import json
 import pandas as pd
 import numpy as np
-from pyopenms import AASequence, ControlledVocabulary, File, TransformationXMLFile
+from pyopenms import AASequence, ControlledVocabulary, FASTAFile, File, TransformationXMLFile
 from argparse import ArgumentParser
 import re
 from collections import Counter
@@ -168,61 +168,46 @@ def format_usi(data):
     data["USI"] = data["USI"].fillna("").astype(str).str.replace(r"\.mzML(?=:(?:scan|index|nativeId):)", "", regex=True, flags=re.IGNORECASE)
 
 
-def read_fasta(path):
-    """Map protein accessions to their sequences"""
-    proteins = {}
-    with open(path) as f:
-        for line in f:
-            if line.startswith(">"):
-                chunks = proteins.setdefault(line[1:].split()[0], [])
-            else:
-                chunks.append(line.strip())
-    return {accession: "".join(chunks) for accession, chunks in proteins.items()}
-
-
-def replace_residues(sequence, residues):
-    """Replace the residues of a modified sequence and keep its modifications"""
+def replace_residues(peptidoform, residues):
+    """Write new residues into a peptidoform, e.g. LM(Oxidation)K and IMK give IM(Oxidation)K"""
     residues = iter(residues)
-    return re.sub(r"\((?:[^()]|\([^()]*\))*\)|\[[^]]*\]|[A-Z]", lambda m: next(residues) if m[0].isalpha() else m[0], sequence)
+    # Modifications are matched first and kept, they can contain one nested bracket: K(Label:13C(6))
+    modification_or_residue = r"\((?:[^()]|\([^()]*\))*\)|[A-Z]"
+    return re.sub(modification_or_residue, lambda m: m[0] if m[0].startswith("(") else next(residues), peptidoform)
 
 
-def annotate_il_variants(data, proteins):
-    """Add the I/L variants of each peptide that occur in its target proteins.
+def annotate_il_variants(data, fasta):
+    """Add the column IL_variants: the I/L variants of each peptide that occur in its target proteins.
 
-    I and L are isobaric, so Comet reports a single sequence for all I/L variants of a peptide.
-    If that sequence occurs only in decoys, it is replaced by the variant of the first target protein.
-    The flanking residues are read from the first target protein, because PeptideIndexer replaces L by I in them.
+    MS/MS cannot distinguish I from L, so Comet reports only one of the variants. If the reported
+    sequence occurs only in decoys, it is replaced by the variant of the first target protein.
     """
-    il_to_i = str.maketrans("LJ", "II")
+    entries = []
+    FASTAFile().load(fasta, entries)
+    # Brackets mark the protein termini, as in the aa_before and aa_after columns of OpenMS
+    targets = {e.identifier: f"[{e.sequence}]" for e in entries if not e.identifier.startswith("DECOY")}
 
-    def annotate(row):
-        sequence = row["sequence"]
+    def annotate(accessions, starts, ends, sequence, peptidoform, aa_before, aa_after):
         matches = []
-        for accession, start, end in zip(*(str(row[col]).split(";") for col in ("accessions", "start", "end"))):
-            protein = proteins.get(accession)
-            if protein is None or accession.startswith("DECOY"):
-                continue
-            start, end = int(start), int(end) + 1
-            if protein[start:end].translate(il_to_i) == sequence.translate(il_to_i):
-                matches.append((protein[start:end], protein[start - 1] if start else "[", protein[end:end + 1] or "]"))
+        for accession, start, end in zip(accessions.split(";"), starts.split(";"), ends.split(";")):
+            protein = targets.get(accession, "")
+            # OpenMS positions are 0-based and inclusive, the leading bracket shifts them by one
+            first, last = int(start) + 1, int(end) + 1
+            match = protein[first:last + 1]
+            if match.replace("L", "I") == sequence.replace("L", "I"):
+                matches.append((match, protein[first - 1], protein[last + 1]))
+        variants = [match for match, _, _ in matches]
         if matches:
-            variants = [variant for variant, _, _ in matches]
+            # PeptideIndexer writes I instead of L into the flanking residues, so take them from the protein
+            _, aa_before, aa_after = matches[0]
             if sequence not in variants:
-                row["sequence"] = variants[0]
-                row["peptidoform"] = replace_residues(row["peptidoform"], variants[0])
-                if row.get("USI"):
-                    *spectrum, peptide = row["USI"].split(":", 5)
-                    row["USI"] = ":".join([*spectrum, replace_residues(peptide, variants[0])])
-            row["aa_before"], row["aa_after"] = matches[0][1:]
-            row["IL_variants"] = ";".join(sorted(set(variants) - {row["sequence"]}))
-        else:
-            row["IL_variants"] = ""
-        return row
+                sequence = variants[0]
+                peptidoform = replace_residues(peptidoform, sequence)
+        return sequence, peptidoform, aa_before, aa_after, ";".join(sorted(set(variants) - {sequence}))
 
-    rows = [annotate(row) for row in data.to_dict("records")]
-    for col in ("sequence", "peptidoform", "USI", "aa_before", "aa_after", "IL_variants"):
-        if col in data.columns or col == "IL_variants":
-            data[col] = [row[col] for row in rows]
+    columns = ["sequence", "peptidoform", "aa_before", "aa_after"]
+    rows = data[["accessions", "start", "end"] + columns].astype(str).itertuples(index=False)
+    data[columns + ["IL_variants"]] = [annotate(*row) for row in rows]
 
 
 def process_file(file, prefix, quantify, keep_cols, fasta):
@@ -264,7 +249,7 @@ def process_file(file, prefix, quantify, keep_cols, fasta):
     # Remove modification information from the sequence column
     data["peptidoform"] = data["sequence"]
     data["sequence"] = data["sequence"].apply(strip_modifications)
-    annotate_il_variants(data, read_fasta(fasta))
+    annotate_il_variants(data, fasta)
 
     # ---------------------------------
     # Length distribution plot
