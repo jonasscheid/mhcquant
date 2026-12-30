@@ -6,7 +6,7 @@ process SUMMARIZE_RESULTS {
         'biocontainers/pyopenms:3.6.0--py312hb2d0698_0' }"
 
     input:
-    tuple val(meta), path(file), path(frag_mass_errs), path(trafoxmls)
+    tuple val(meta), path(file), path(fasta), path(frag_mass_errs), path(trafoxmls)
 
     output:
     path '*_histogram_mz.csv'                                   , emit: hist_mz, optional: true
@@ -32,6 +32,7 @@ process SUMMARIZE_RESULTS {
     """
     summarize_results.py \\
         --input $file \\
+        --fasta $fasta \\
         --out_prefix $prefix \\
         $quantify \\
         $frag_mass_err \\

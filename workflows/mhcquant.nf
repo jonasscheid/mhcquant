@@ -209,20 +209,30 @@ workflow MHCQUANT {
         .map { key, frag_errs -> [key.toString(), frag_errs] }
     ch_trafoxml = params.quantify ? QUANT.out.trafoxml.map { meta, trafoxml -> [meta.id.toString(), trafoxml] } : channel.empty()
 
+    // The database that each sample_condition group was searched against
+    ch_group_fasta = params.fasta ?
+        OPENMS_TEXTEXPORTER.out.tsv.map { meta, _tsv -> meta.id.toString() }.combine(ch_fasta.map { _meta, fasta -> fasta }) :
+        ch_fasta.map { key, fasta -> [key.getGroupTarget().id.toString(), fasta] }
+
     ch_summarize_input = OPENMS_TEXTEXPORTER.out.tsv
         .map { meta, tsv -> [meta.id.toString(), meta, tsv] }
+        .join(ch_group_fasta)
         .join(ch_frag_mass_err, remainder: true)
         .join(ch_trafoxml, remainder: true)
         // Right-only remainders are shorter tuples without a meta, so filter before destructuring
         .filter { entry -> entry[1] != null }
-        .map { _id, meta, tsv, frag_errs, trafoxml -> [meta, tsv, frag_errs ?: [], trafoxml ?: []] }
+        .map { _id, meta, tsv, fasta, frag_errs, trafoxml -> [meta, tsv, fasta, frag_errs ?: [], trafoxml ?: []] }
     SUMMARIZE_RESULTS(ch_summarize_input)
 
     //
     // EPICORE
     //
     if (params.epicore) {
-        EPICORE(ch_fasta.map{ fasta -> fasta.last()}.first(), SUMMARIZE_RESULTS.out.epicore_input)
+        ch_epicore_input = SUMMARIZE_RESULTS.out.epicore_input
+            .map { meta, tsv, stats -> [meta.id.toString(), meta, tsv, stats] }
+            .join(ch_group_fasta)
+            .map { _id, meta, tsv, stats, fasta -> [meta, tsv, stats, fasta] }
+        EPICORE(ch_epicore_input)
         ch_multiqc_files = ch_multiqc_files.mix(
             EPICORE.out.length_dist,
             EPICORE.out.intensity_hist

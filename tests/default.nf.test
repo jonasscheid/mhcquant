@@ -47,7 +47,9 @@ nextflow_pipeline {
                     stable_content,
                     // Peptidoform count and md5sum per TSV file
                     peptidoform_data
-                ).match() }
+                ).match() },
+                // I/L variant from a second protein is reported next to the identified sequence
+                { assert path("$outputDir/HepG2_A.tsv").readLines().any { it.contains('\tQALKHLKQY\tQAIKHLKQY\t') } }
             )
         }
     }

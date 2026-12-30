@@ -32,6 +32,12 @@ parser.add_argument(
 )
 
 parser.add_argument(
+    "--fasta",
+    required=True,
+    help="The FASTA file that was used for the database search."
+)
+
+parser.add_argument(
     "--quantify",
     action='store_true',
     help="Whether quantification is enabled or not."
@@ -162,7 +168,64 @@ def format_usi(data):
     data["USI"] = data["USI"].fillna("").astype(str).str.replace(r"\.mzML(?=:(?:scan|index|nativeId):)", "", regex=True, flags=re.IGNORECASE)
 
 
-def process_file(file, prefix, quantify, keep_cols):
+def read_fasta(path):
+    """Map protein accessions to their sequences"""
+    proteins = {}
+    with open(path) as f:
+        for line in f:
+            if line.startswith(">"):
+                chunks = proteins.setdefault(line[1:].split()[0], [])
+            else:
+                chunks.append(line.strip())
+    return {accession: "".join(chunks) for accession, chunks in proteins.items()}
+
+
+def replace_residues(sequence, residues):
+    """Replace the residues of a modified sequence and keep its modifications"""
+    residues = iter(residues)
+    return re.sub(r"\((?:[^()]|\([^()]*\))*\)|\[[^]]*\]|[A-Z]", lambda m: next(residues) if m[0].isalpha() else m[0], sequence)
+
+
+def annotate_il_variants(data, proteins):
+    """Add the I/L variants of each peptide that occur in its target proteins.
+
+    I and L are isobaric, so Comet reports a single sequence for all I/L variants of a peptide.
+    If that sequence occurs only in decoys, it is replaced by the variant of the first target protein.
+    The flanking residues are read from the first target protein, because PeptideIndexer replaces L by I in them.
+    """
+    il_to_i = str.maketrans("LJ", "II")
+
+    def annotate(row):
+        sequence = row["sequence"]
+        matches = []
+        for accession, start, end in zip(*(str(row[col]).split(";") for col in ("accessions", "start", "end"))):
+            protein = proteins.get(accession)
+            if protein is None or accession.startswith("DECOY"):
+                continue
+            start, end = int(start), int(end) + 1
+            if protein[start:end].translate(il_to_i) == sequence.translate(il_to_i):
+                matches.append((protein[start:end], protein[start - 1] if start else "[", protein[end:end + 1] or "]"))
+        if matches:
+            variants = [variant for variant, _, _ in matches]
+            if sequence not in variants:
+                row["sequence"] = variants[0]
+                row["peptidoform"] = replace_residues(row["peptidoform"], variants[0])
+                if row.get("USI"):
+                    *spectrum, peptide = row["USI"].split(":", 5)
+                    row["USI"] = ":".join([*spectrum, replace_residues(peptide, variants[0])])
+            row["aa_before"], row["aa_after"] = matches[0][1:]
+            row["IL_variants"] = ";".join(sorted(set(variants) - {row["sequence"]}))
+        else:
+            row["IL_variants"] = ""
+        return row
+
+    rows = [annotate(row) for row in data.to_dict("records")]
+    for col in ("sequence", "peptidoform", "USI", "aa_before", "aa_after", "IL_variants"):
+        if col in data.columns or col == "IL_variants":
+            data[col] = [row[col] for row in rows]
+
+
+def process_file(file, prefix, quantify, keep_cols, fasta):
     """Extract all the relevant information and write it to a TSV file for the MultiQC report
 
        Args:
@@ -170,6 +233,7 @@ def process_file(file, prefix, quantify, keep_cols):
            prefix (str): The prefix for all the output files
            quantify (bool): Whether quantification mode is enabled
            keep_cols (list): Set of columns to keep from the original set of columns
+           fasta (str): The file location of the searched FASTA file
        """
     if quantify and multi_tsv_not_empty(file):
         data = parse_multiTSV(file)
@@ -200,6 +264,7 @@ def process_file(file, prefix, quantify, keep_cols):
     # Remove modification information from the sequence column
     data["peptidoform"] = data["sequence"]
     data["sequence"] = data["sequence"].apply(strip_modifications)
+    annotate_il_variants(data, read_fasta(fasta))
 
     # ---------------------------------
     # Length distribution plot
@@ -333,7 +398,8 @@ def main():
     process_file(args.input[0],
                  args.out_prefix[0],
                  args.quantify,
-                 cols)
+                 cols,
+                 args.fasta)
     if args.trafoxml:
         write_aligned_residuals(args.trafoxml)
     if args.frag_mass_err:
